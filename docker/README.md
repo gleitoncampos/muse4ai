@@ -101,6 +101,14 @@ beta versions: schema migrations may not roll back.
 docker compose down -v   # deletes sessions, employees and media volumes
 ```
 
+## CI
+
+The `Docker` workflow (`.github/workflows/docker.yaml`) validates the
+compose file, shellchecks the entrypoint, builds both images and
+smoke-tests the stack: the proxy must proxy, the app must start on the
+virtual screen and stay up, and VNC must answer. It never signs in to a
+real Muse account.
+
 ## Troubleshooting, in likely order
 
 - **Missing library** — the log names it; add the package to
