@@ -14,6 +14,9 @@ WORKDIR /src
 COPY desktop/package.json desktop/package-lock.json ./desktop/
 RUN cd desktop && npm ci --no-audit --no-fund
 COPY desktop ./desktop
+# The desktop build imports the shared guide/skill content from the
+# repository root (`@content` alias -> ../content).
+COPY content ./content
 RUN cd desktop && npm run package:linux \
     && mkdir -p /opt/muse4ai \
     && tar -xzf release/Muse4AI-*-linux-x64.tar.gz -C /opt/muse4ai --strip-components=1 \
