@@ -19,8 +19,11 @@ services:
       TZ: ${TZ:-America/Sao_Paulo}
       # Sign-in only; remove after signing in and recreate the container.
       VNC_PASSWORD: ${VNC_PASSWORD:-}
-      # Set to 1 only if the Chromium sandbox refuses to start on your host.
-      MUSE4AI_NO_SANDBOX: ${MUSE4AI_NO_SANDBOX:-0}
+      # Chromium's sandbox cannot create namespaces under cap_drop: ALL
+      # (zygote dies with "Operation not permitted"), so pages run without
+      # it and the hardened container is the boundary. Set 0 only together
+      # with cap_add: SYS_ADMIN if you prefer the sandbox over cap_drop.
+      MUSE4AI_NO_SANDBOX: ${MUSE4AI_NO_SANDBOX:-1}
     ports:
       # Agent API only on the host interface you choose (a Tailscale IP is
       # the intended value) — never publish it on every interface.

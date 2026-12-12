@@ -76,10 +76,14 @@ claude mcp add --transport http muse4ai http://<BIND_IP>:47821/mcp \
   backups, never shared.
 - The API port is published only on `BIND_IP`. Do not publish it on every
   interface, and do not put a public tunnel in front of a first experiment.
-- The image sets up the setuid `chrome-sandbox` helper so Chromium's
-  sandbox can work without user namespaces. If it still refuses on your
-  host, `MUSE4AI_NO_SANDBOX=1` runs web pages without the sandbox and the
-  container becomes the only boundary — a deliberate, visible trade-off.
+- Web pages run without Chromium's sandbox by default
+  (`MUSE4AI_NO_SANDBOX=1`): the sandbox cannot create namespaces under
+  `cap_drop: ALL` (the zygote dies with "Operation not permitted", seen
+  in CI), so the hardened, non-root container is the boundary. The image
+  still sets up the setuid `chrome-sandbox` helper; to use the sandbox
+  instead, set `MUSE4AI_NO_SANDBOX=0` and add `cap_add: [SYS_ADMIN]` to
+  the service — a broader container capability in exchange for the
+  renderer sandbox. Pick deliberately.
 - Automating a signed-in Muse session can conflict with Muse's terms; the
   app warns about this on first open. The account risk is yours.
 
