@@ -1,0 +1,7 @@
+.git
+**/node_modules
+desktop/dist
+desktop/release
+desktop/out
+*.log
+docker/.env

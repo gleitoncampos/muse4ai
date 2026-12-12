@@ -1,0 +1,75 @@
+# Muse4AI + local proxy sidecar. See docker/README.md before first run.
+# Copy .env.example to .env and fill it in.
+#
+# The agent API starts off/loopback inside the app: on first sign-in, choose
+# the "Private network" sharing mode in the app, or the published port will
+# not reach the service.
+services:
+  muse4ai:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: muse4ai:local
+    container_name: muse4ai
+    restart: unless-stopped
+    init: true
+    depends_on:
+      - proxy
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      # Sign-in only; remove after signing in and recreate the container.
+      VNC_PASSWORD: ${VNC_PASSWORD:-}
+      # Set to 1 only if the Chromium sandbox refuses to start on your host.
+      MUSE4AI_NO_SANDBOX: ${MUSE4AI_NO_SANDBOX:-0}
+    ports:
+      # Agent API only on the host interface you choose (a Tailscale IP is
+      # the intended value) — never publish it on every interface.
+      - "${BIND_IP:?set BIND_IP in .env (e.g. the host Tailscale IP)}:47821:47821"
+      # VNC only on the host loopback; reach it through an SSH tunnel.
+      - "127.0.0.1:5900:5900"
+    volumes:
+      # Signed-in sessions + employees + vault: treat as a credential.
+      - muse4ai-data:/home/muse4ai/.config/MuseStudio
+      - muse4ai-media:/home/muse4ai/Pictures/Muse4AI
+    tmpfs:
+      - /tmp
+      - /home/muse4ai/.cache
+    shm_size: 1gb
+    mem_limit: 4g
+    cpus: 2.0
+    cap_drop:
+      - ALL
+    # Note: no "no-new-privileges" here — it would break the setuid
+    # chrome-sandbox helper the image sets up.
+    healthcheck:
+      # /v1/health is public; it answers only after the API is enabled.
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:47821/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+
+  # Local HTTP proxy for the account (egress = this host). No published
+  # port: only the muse4ai container can reach it, as http://proxy:8888.
+  # Delete this service if you bring your own proxy.
+  proxy:
+    build: ./proxy
+    image: muse4ai-proxy:local
+    container_name: muse4ai-proxy
+    restart: unless-stopped
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-x", "http://127.0.0.1:8888", "https://example.com", "-o", "/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  muse4ai-data:
+  muse4ai-media:
