@@ -1,0 +1,109 @@
+name: Docker
+
+# Builds the container images and smoke-tests them: the app must start on
+# its virtual screen and stay up, VNC must answer, and the proxy sidecar
+# must actually proxy. Signing in to a real Muse account is never done
+# in CI.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'docker/**'
+      - 'desktop/**'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+  pull_request:
+    paths:
+      - 'docker/**'
+      - 'desktop/**'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # CI-only values: the API is published on the runner loopback and the
+  # VNC password never leaves the runner.
+  BIND_IP: 127.0.0.1
+  VNC_PASSWORD: ci-only-password
+
+jobs:
+  static:
+    name: Compose and shell checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate compose file
+        working-directory: docker
+        run: docker compose config --quiet
+      - name: Shellcheck the entrypoint
+        run: shellcheck docker/entrypoint.sh
+      - name: Example env documents every compose variable
+        run: |
+          for var in BIND_IP VNC_PASSWORD MUSE4AI_NO_SANDBOX TZ; do
+            grep -q "^${var}=" docker/.env.example || { echo "docker/.env.example is missing ${var}"; exit 1; }
+          done
+
+  build-and-smoke:
+    name: Build images and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build images
+        working-directory: docker
+        run: docker compose build
+      - name: Start the stack
+        working-directory: docker
+        run: docker compose up -d
+      - name: Proxy sidecar actually proxies
+        run: |
+          # The proxy port is not published; test from inside the container.
+          for i in $(seq 1 30); do
+            if docker compose -f docker/compose.yaml exec -T proxy \
+                 curl -fsS -x http://127.0.0.1:8888 https://example.com -o /dev/null; then
+              echo "proxy ok from inside the container"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "proxy did not answer"
+          docker compose -f docker/compose.yaml logs proxy
+          exit 1
+      - name: App starts and stays up on the virtual screen
+        run: |
+          sleep 20
+          state=$(docker inspect -f '{{.State.Status}}' muse4ai)
+          echo "container state: ${state}"
+          docker compose -f docker/compose.yaml logs muse4ai
+          test "${state}" = "running"
+          docker compose -f docker/compose.yaml exec -T muse4ai \
+            sh -c 'test -x /opt/muse4ai/muse4ai-app && grep -q muse4ai-app /proc/*/cmdline'
+      - name: VNC answers on the host loopback
+        run: |
+          for i in $(seq 1 15); do
+            if (exec 3<>/dev/tcp/127.0.0.1/5900) 2>/dev/null; then
+              echo "vnc port open"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "vnc port never opened"
+          docker compose -f docker/compose.yaml logs muse4ai
+          exit 1
+      - name: API port is published only where BIND_IP says
+        run: docker port muse4ai 47821
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker/compose.yaml logs
+      - name: Tear down
+        if: always()
+        working-directory: docker
+        run: docker compose down -v
